@@ -83,7 +83,7 @@ class AppRepositoryTest {
         // ホーム画面に戻った
         assertTrue("顔ぶれが変わったので読み直す", repo.refreshIfChanged())
         assertTrue("新しいアプリが一覧に出る", repo.apps.any { it.component.packageName == "com.example.newapp" })
-        assertTrue("新しいアプリは名前で探せる", repo.find(repo.apps.first { it.label == "新しいアプリ" }.key) != null)
+        assertTrue("新しいアプリは、保存に使う目印で探せる（ホーム画面に置ける）", repo.find(repo.apps.first { it.component.packageName == "com.example.newapp" }.key) != null)
         assertEquals("ホーム画面とアプリ一覧に、描き直しを知らせる", 1, notified)
 
         // 何も変わっていなければ、読み直さない（ホーム画面に戻るたびに重くならないように）
