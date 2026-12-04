@@ -172,6 +172,8 @@ class HomeActivity : Activity() {
         super.onStart()
         // 表示している間だけ、ウィジェットの更新を受け取る
         runCatching { AppWidgets.host(this).startListening() }
+        // 裏にいる間にアプリが入った・消えた知らせを取りこぼしていても、顔ぶれが変わっていれば一覧を読み直す
+        if (ready) repo.refreshIfChanged()
     }
 
     override fun onStop() {

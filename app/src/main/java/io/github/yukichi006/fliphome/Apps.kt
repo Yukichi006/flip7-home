@@ -167,19 +167,49 @@ class AppRepository(private val context: Context) {
     /** パッケージ名でアプリを探す（最初の起動で、電話やカメラを下段に置くため）。 */
     fun findPackage(pkg: String?): AppEntry? = pkg?.let { p -> apps.firstOrNull { it.component.packageName == p } }
 
-    private fun load() {
-        val collator = Collator.getInstance(Locale.JAPANESE)
+    /** 今インストールされている、ランチャーに出るアプリ（自分は除く）と、そのプロファイルの番号。 */
+    private fun activities(): List<Pair<LauncherActivityInfo, Long>> {
         // 自分のプロファイルが取れないことはまずないが、念のため自分だけでも並べる
         val profiles = runCatching { launcherApps.profiles }.getOrNull().orEmpty().ifEmpty { listOf(android.os.Process.myUserHandle()) }
-        val list = profiles.flatMap { user ->
+        return profiles.flatMap { user ->
             val serial = userManager.getSerialNumberForUser(user)
             runCatching { launcherApps.getActivityList(null, user) }.getOrDefault(emptyList())
                 .filter { it.componentName.packageName != context.packageName }
-                .map { AppEntry(it, serial) }
+                .map { it to serial }
         }
+    }
+
+    /**
+     * アプリの顔ぶれを表す目印。アプリが入る・消える・更新される（更新すると入っている場所 sourceDir が変わる）と変わる。
+     * 名前やアイコンは読まないので軽い。
+     */
+    private fun signatureOf(found: List<Pair<LauncherActivityInfo, Long>>): Set<String> =
+        found.mapTo(HashSet()) { (info, serial) -> "${info.componentName.flattenToString()}#$serial@${info.applicationInfo?.sourceDir}" }
+
+    /** 前に読んだときの顔ぶれ。 */
+    private var signature: Set<String> = emptySet()
+
+    private fun load(found: List<Pair<LauncherActivityInfo, Long>> = activities()) {
+        val collator = Collator.getInstance(Locale.JAPANESE)
+        signature = signatureOf(found)
+        val list = found.map { (info, serial) -> AppEntry(info, serial) }
         apps = list.sortedWith(compareBy<AppEntry> { it.group }.thenComparator { a, b -> collator.compare(a.label, b.label) })
         byKey = apps.associateBy { it.key }
         guessed.clear()
+    }
+
+    /**
+     * ホーム画面が見えたときに呼ぶ。Android からの「アプリが入った・消えた」の知らせは、ホーム画面が裏で眠っている間に
+     * 取りこぼすことがある（新しく入れたアプリが一覧に出なかった）。知らせが届いていなくても、顔ぶれが前と変わっていれば
+     * 読み直して知らせる。読み直したら true。
+     */
+    fun refreshIfChanged(): Boolean {
+        val found = activities()
+        if (signatureOf(found) == signature) return false
+        main.removeCallbacks(reload)
+        load(found)
+        listeners.toList().forEach { it() }
+        return true
     }
 
     /** よく使う標準アプリ（電話・メッセージ・カメラ・設定）。最初の起動で下段に置く。 */
